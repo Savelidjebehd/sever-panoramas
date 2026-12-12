@@ -1,0 +1,70 @@
+name: Upscale panoramas to 8K
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/upscale.yml'
+permissions:
+  contents: write
+jobs:
+  upscale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        panorama: [studio, two-room, three-room]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install spandrel pillow numpy
+          curl -fL https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth -o model.pth
+      - name: Enhance panorama with Real-ESRGAN
+        env:
+          PANORAMA: ${{ matrix.panorama }}
+        run: |
+          python - <<'PY'
+          import os, torch, numpy as np
+          from PIL import Image
+          from spandrel import ModelLoader
+          torch.set_num_threads(4)
+          name=os.environ['PANORAMA']
+          im=Image.open(name+'.png').convert('RGB')
+          a=np.asarray(im)
+          h,w=a.shape[:2]
+          model=ModelLoader().load_from_file('model.pth').eval()
+          result=np.empty((h*4,w*4,3),dtype=np.uint8)
+          pad=24
+          padded=np.pad(a,((pad,pad),(0,0),(0,0)),mode='reflect')
+          padded=np.pad(padded,((0,0),(pad,pad),(0,0)),mode='wrap')
+          with torch.inference_mode():
+              for y in range(0,h,192):
+                  for x in range(0,w,192):
+                      y1=min(y+192,h); x1=min(x+192,w)
+                      tile=padded[y:y1+2*pad,x:x1+2*pad]
+                      t=torch.from_numpy(tile.copy()).permute(2,0,1).unsqueeze(0).float()/255
+                      out=model(t)[0].clamp(0,1).permute(1,2,0).numpy()
+                      result[y*4:y1*4,x*4:x1*4]=(out[pad*4:pad*4+(y1-y)*4,pad*4:pad*4+(x1-x)*4]*255+.5).astype(np.uint8)
+          Image.fromarray(result).resize((8192,4096),Image.Resampling.LANCZOS).save(name+'-8k.webp',quality=92,method=4)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.panorama }}
+          path: '*-8k.webp'
+  publish:
+    needs: upscale
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- '*-8k.webp'
+          git commit -m "Add enhanced 8K panorama variants"
+          git push
