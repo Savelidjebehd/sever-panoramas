@@ -32,7 +32,7 @@ jobs:
           from spandrel import ModelLoader
           torch.set_num_threads(4)
           name=os.environ['PANORAMA']
-          im=Image.open(name+'.png').convert('RGB')
+          im=Image.open('sever-new-panoramas/'+name+'.png').convert('RGB')
           a=np.asarray(im)
           h,w=a.shape[:2]
           model=ModelLoader().load_from_file('model.pth').eval()
@@ -48,7 +48,7 @@ jobs:
                       t=torch.from_numpy(tile.copy()).permute(2,0,1).unsqueeze(0).float()/255
                       out=model(t)[0].clamp(0,1).permute(1,2,0).numpy()
                       result[y*4:y1*4,x*4:x1*4]=(out[pad*4:pad*4+(y1-y)*4,pad*4:pad*4+(x1-x)*4]*255+.5).astype(np.uint8)
-          Image.fromarray(result).resize((8192,4096),Image.Resampling.LANCZOS).save(name+'-8k.webp',quality=92,method=4)
+          Image.fromarray(result).resize((8192,4096),Image.Resampling.LANCZOS).save(name+'-new-8k.webp',quality=92,method=4)
           PY
       - uses: actions/upload-artifact@v4
         with:
@@ -66,5 +66,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- '*-8k.webp'
-          git commit -m "Add enhanced 8K panorama variants"
+          git commit -m "Add new reference-based 8K panoramas"
           git push
